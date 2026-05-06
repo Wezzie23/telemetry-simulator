@@ -48,6 +48,7 @@ add_executable(telemetry_simulator
   src/main.cpp
   src/server.cpp
   src/device.cpp
+  src/rogue_device.cpp
 )
 
 target_link_libraries(telemetry_simulator

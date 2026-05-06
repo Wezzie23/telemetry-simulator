@@ -12,7 +12,7 @@ public:
     virtual ~Device() = default;
 
     // Connect to server, send num_readings packets spaced interval_ms apart, then disconnect
-    void run(int num_readings, int interval_ms);
+    virtual void run(int num_readings, int interval_ms);
 
 protected:
     virtual Telemetry generate_reading() const;
