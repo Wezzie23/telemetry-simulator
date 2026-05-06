@@ -3,6 +3,7 @@
 #include "auth.h"
 #include "telemetry.h"
 
+#include <openssl/ssl.h>
 #include <cstdint>
 #include <string>
 
@@ -18,9 +19,9 @@ public:
 protected:
     virtual Telemetry generate_reading() const;
 
-    // Performs the HMAC challenge-response handshake on an already-connected fd.
-    // Returns true if the server accepted the device; logs and returns false on failure.
-    bool authenticate(int fd) const;
+    // HMAC challenge-response over an established TLS connection.
+    // Returns true if the server accepts the device.
+    bool authenticate(SSL* ssl) const;
 
     std::string device_id_;
     DeviceType  device_type_;

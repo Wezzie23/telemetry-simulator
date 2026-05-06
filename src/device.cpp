@@ -1,4 +1,5 @@
 #include "device.h"
+#include "tls.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -19,29 +20,28 @@ Device::Device(std::string device_id, DeviceType type,
     , port_(port)
     , psk_(std::move(psk)) {}
 
-bool Device::authenticate(int fd) const {
-    // 1. Receive nonce from server
+bool Device::authenticate(SSL* ssl) const {
+    // 1. Receive nonce from server (over TLS)
     Nonce nonce{};
-    if (recv(fd, nonce.data(), nonce.size(), MSG_WAITALL) !=
-        static_cast<ssize_t>(NONCE_SIZE)) {
+    if (!ssl_read_all(ssl, nonce.data(), static_cast<int>(NONCE_SIZE))) {
         std::cerr << "[" << device_id_ << "] auth: failed to receive nonce\n";
         return false;
     }
 
-    // 2. Build and send auth response: device_id || HMAC-SHA256(nonce || device_id, psk)
+    // 2. Send device_id + HMAC-SHA256(nonce || device_id, psk)
     AuthResponse resp{};
     std::strncpy(resp.device_id, device_id_.c_str(), sizeof(resp.device_id) - 1);
     auto hmac = compute_hmac(nonce, device_id_, psk_);
     std::memcpy(resp.hmac, hmac.data(), HMAC_SIZE);
 
-    if (send(fd, &resp, sizeof(resp), 0) != static_cast<ssize_t>(sizeof(resp))) {
+    if (!ssl_write_all(ssl, &resp, static_cast<int>(sizeof(resp)))) {
         std::cerr << "[" << device_id_ << "] auth: failed to send response\n";
         return false;
     }
 
-    // 3. Read accept/reject byte from server
+    // 3. Read accept/reject byte
     uint8_t result = AUTH_REJECT;
-    if (recv(fd, &result, 1, MSG_WAITALL) != 1) {
+    if (!ssl_read_all(ssl, &result, 1)) {
         std::cerr << "[" << device_id_ << "] auth: no result received\n";
         return false;
     }
@@ -56,6 +56,7 @@ bool Device::authenticate(int fd) const {
 }
 
 void Device::run(int num_readings, int interval_ms) {
+    // ── TCP connect ───────────────────────────────────────────────────────────
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) { std::cerr << "[" << device_id_ << "] socket() failed\n"; return; }
 
@@ -71,20 +72,38 @@ void Device::run(int num_readings, int interval_ms) {
         close(fd); return;
     }
 
-    if (!authenticate(fd)) { close(fd); return; }
+    // ── TLS handshake ─────────────────────────────────────────────────────────
+    SSL_CTX* ctx = create_client_ctx();
+    SslHandle ssl(SSL_new(ctx));
+    SSL_set_fd(ssl.get(), fd);
+
+    if (SSL_connect(ssl.get()) <= 0) {
+        std::cerr << "[" << device_id_ << "] TLS handshake failed\n";
+        SSL_CTX_free(ctx);
+        close(fd); return;
+    }
+
+    // ── Auth challenge-response (over TLS) ────────────────────────────────────
+    if (!authenticate(ssl.get())) {
+        SSL_CTX_free(ctx);
+        close(fd); return;
+    }
 
     std::cout << "[" << device_id_ << "] connected — sending "
               << num_readings << " readings\n";
 
+    // ── Telemetry loop (over TLS) ─────────────────────────────────────────────
     for (int i = 0; i < num_readings; ++i) {
         Telemetry t = generate_reading();
-        if (send(fd, &t, sizeof(t), 0) != static_cast<ssize_t>(sizeof(t))) {
-            std::cerr << "[" << device_id_ << "] send() failed at reading " << i << "\n";
+        if (!ssl_write_all(ssl.get(), &t, static_cast<int>(sizeof(t)))) {
+            std::cerr << "[" << device_id_ << "] send failed at reading " << i << "\n";
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(interval_ms));
     }
 
+    // SslHandle destructor calls SSL_shutdown + SSL_free
+    SSL_CTX_free(ctx);
     close(fd);
     std::cout << "[" << device_id_ << "] done — disconnected\n";
 }

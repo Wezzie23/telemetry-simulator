@@ -4,16 +4,35 @@
 #include "server.h"
 
 #include <chrono>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <thread>
 #include <vector>
 
+// Locate the certs directory whether the binary is run from the project root
+// or from build/. Returns the first existing candidate.
+static std::string find_certs_dir() {
+    for (const char* candidate : {"certs", "../certs"}) {
+        if (std::filesystem::exists(candidate))
+            return candidate;
+    }
+    throw std::runtime_error(
+        "certs/ directory not found. Run from the project root or build/.\n"
+        "Generate certs with:\n"
+        "  mkdir -p certs\n"
+        "  openssl req -x509 -newkey rsa:4096 -keyout certs/server.key \\\n"
+        "    -out certs/server.crt -days 365 -nodes \\\n"
+        "    -subj \"/CN=telemetry-server/O=TelemetrySimulator\"\n");
+}
+
 int main() {
     std::cout << "Telemetry Simulator initialised\n\n";
 
+    std::string certs = find_certs_dir();
+
     TelemetryServer server;
-    server.start(9000);
+    server.start(9000, certs + "/server.crt", certs + "/server.key");
 
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 

@@ -1,5 +1,6 @@
 #include "server.h"
 #include "auth.h"
+#include "tls.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -18,7 +19,11 @@ TelemetryServer::~TelemetryServer() {
     stop();
 }
 
-void TelemetryServer::start(uint16_t port) {
+void TelemetryServer::start(uint16_t port,
+                             const std::string& cert_file,
+                             const std::string& key_file) {
+    ssl_ctx_ = create_server_ctx(cert_file, key_file);
+
     server_fd_ = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd_ < 0)
         throw std::runtime_error("socket() failed");
@@ -38,7 +43,7 @@ void TelemetryServer::start(uint16_t port) {
         throw std::runtime_error("listen() failed");
 
     running_ = true;
-    log("[server] listening on port " + std::to_string(port));
+    log("[server] TLS server listening on port " + std::to_string(port));
     accept_thread_ = std::thread(&TelemetryServer::accept_loop, this);
 }
 
@@ -52,6 +57,11 @@ void TelemetryServer::stop() {
     if (server_fd_ >= 0) {
         close(server_fd_);
         server_fd_ = -1;
+    }
+
+    if (ssl_ctx_) {
+        SSL_CTX_free(ssl_ctx_);
+        ssl_ctx_ = nullptr;
     }
 
     std::lock_guard<std::mutex> lock(clients_mutex_);
@@ -78,7 +88,7 @@ void TelemetryServer::accept_loop() {
 
         char ip[INET_ADDRSTRLEN];
         inet_ntop(AF_INET, &client_addr.sin_addr, ip, sizeof(ip));
-        log(std::string("[server] accepted connection from ") + ip);
+        log(std::string("[server] connection from ") + ip);
 
         std::lock_guard<std::mutex> lock(clients_mutex_);
         client_threads_.emplace_back(&TelemetryServer::handle_client, this, client_fd);
@@ -86,25 +96,27 @@ void TelemetryServer::accept_loop() {
 }
 
 void TelemetryServer::handle_client(int client_fd) {
-    // ── Auth handshake ────────────────────────────────────────────────────────
+    // ── TLS handshake ─────────────────────────────────────────────────────────
+    SslHandle ssl(SSL_new(ssl_ctx_));
+    SSL_set_fd(ssl.get(), client_fd);
 
-    // 1. Generate and send nonce
+    if (SSL_accept(ssl.get()) <= 0) {
+        log("[tls] handshake failed");
+        close(client_fd);
+        return;
+    }
+
+    // ── Auth handshake (over TLS) ─────────────────────────────────────────────
     Nonce nonce = generate_nonce();
-    if (send(client_fd, nonce.data(), nonce.size(), 0) !=
-        static_cast<ssize_t>(NONCE_SIZE)) {
-        close(client_fd);
-        return;
+    if (!ssl_write_all(ssl.get(), nonce.data(), static_cast<int>(NONCE_SIZE))) {
+        close(client_fd); return;
     }
 
-    // 2. Receive device_id + HMAC response
     AuthResponse resp{};
-    if (recv(client_fd, &resp, sizeof(resp), MSG_WAITALL) !=
-        static_cast<ssize_t>(sizeof(resp))) {
-        close(client_fd);
-        return;
+    if (!ssl_read_all(ssl.get(), &resp, static_cast<int>(sizeof(resp)))) {
+        close(client_fd); return;
     }
 
-    // 3. Verify and reply
     std::string device_id(resp.device_id,
                           strnlen(resp.device_id, sizeof(resp.device_id)));
     HmacHash received;
@@ -112,29 +124,26 @@ void TelemetryServer::handle_client(int client_fd) {
 
     bool ok = verify_hmac(received, nonce, device_id);
     uint8_t result = ok ? AUTH_ACCEPT : AUTH_REJECT;
-    send(client_fd, &result, 1, 0);
+    ssl_write_all(ssl.get(), &result, 1);
 
     if (!ok) {
         log("[auth] REJECTED  device=" + device_id);
-        close(client_fd);
-        return;
+        close(client_fd); return;
     }
     log("[auth] ACCEPTED  device=" + device_id);
 
-    // ── Telemetry loop ────────────────────────────────────────────────────────
+    // ── Telemetry loop (over TLS) ─────────────────────────────────────────────
     Telemetry t{};
-    ssize_t   n;
-    while ((n = recv(client_fd, &t, sizeof(t), MSG_WAITALL)) ==
-           static_cast<ssize_t>(sizeof(t))) {
+    while (ssl_read_all(ssl.get(), &t, static_cast<int>(sizeof(t)))) {
         on_telemetry(t);
     }
 
+    // SslHandle destructor calls SSL_shutdown + SSL_free
     close(client_fd);
     log("[server] disconnected  device=" + device_id);
 }
 
 void TelemetryServer::on_telemetry(const Telemetry& t) {
-    // Log the raw reading
     {
         std::ostringstream oss;
         oss << "[recv]  device="  << t.device_id
@@ -146,7 +155,6 @@ void TelemetryServer::on_telemetry(const Telemetry& t) {
         log(oss.str());
     }
 
-    // Run anomaly detection and log any flagged events separately
     auto events = detector_.process(t);
     for (const auto& ev : events)
         log_anomaly(ev);
@@ -164,7 +172,6 @@ void TelemetryServer::log_anomaly(const AnomalyEvent& ev) {
             << "  stddev=" << ev.stddev
             << "  sigma="  << std::setprecision(1) << ev.deviations << "σ";
     }
-
     log(oss.str());
 }
 
