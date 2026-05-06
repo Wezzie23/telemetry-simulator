@@ -1,0 +1,16 @@
+# Placeholder — full CI pipeline added in Phase 9
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Placeholder
+        run: echo "CI pipeline will be fully configured in Phase 9"

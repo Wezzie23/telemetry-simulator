@@ -1,0 +1,39 @@
+# CMake build directories
+build/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+CTestTestfile.cmake
+_deps/
+
+# Compiled output
+*.o
+*.a
+*.so
+*.so.*
+*.dylib
+*.out
+*.exe
+
+# Generated binaries
+telemetry_simulator
+telemetry_tests
+
+# TLS certificates and keys (generated locally, never commit)
+*.pem
+*.key
+*.crt
+*.csr
+
+# IDE / editor artifacts
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Compile commands (can be regenerated)
+compile_commands.json
