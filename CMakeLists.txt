@@ -50,6 +50,7 @@ add_executable(telemetry_simulator
   src/device.cpp
   src/rogue_device.cpp
   src/anomaly_detector.cpp
+  src/auth.cpp
 )
 
 target_link_libraries(telemetry_simulator

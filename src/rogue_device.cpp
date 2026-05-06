@@ -37,7 +37,10 @@ void RogueDevice::run(int num_readings, int /*interval_ms*/) {
         return;
     }
 
-    std::cout << "[" << device_id_ << "] ROGUE connected — flooding server with "
+    // Rogue device authenticates correctly — it's misbehaving, not unauthenticated
+    if (!authenticate(fd)) { close(fd); return; }
+
+    std::cout << "[" << device_id_ << "] ROGUE flooding server with "
               << num_readings << " readings\n";
 
     for (int i = 0; i < num_readings; ++i) {

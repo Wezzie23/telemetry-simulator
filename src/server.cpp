@@ -1,4 +1,5 @@
 #include "server.h"
+#include "auth.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -6,6 +7,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <cstring>
 #include <ctime>
 #include <iomanip>
 #include <iostream>
@@ -84,16 +86,51 @@ void TelemetryServer::accept_loop() {
 }
 
 void TelemetryServer::handle_client(int client_fd) {
+    // ── Auth handshake ────────────────────────────────────────────────────────
+
+    // 1. Generate and send nonce
+    Nonce nonce = generate_nonce();
+    if (send(client_fd, nonce.data(), nonce.size(), 0) !=
+        static_cast<ssize_t>(NONCE_SIZE)) {
+        close(client_fd);
+        return;
+    }
+
+    // 2. Receive device_id + HMAC response
+    AuthResponse resp{};
+    if (recv(client_fd, &resp, sizeof(resp), MSG_WAITALL) !=
+        static_cast<ssize_t>(sizeof(resp))) {
+        close(client_fd);
+        return;
+    }
+
+    // 3. Verify and reply
+    std::string device_id(resp.device_id,
+                          strnlen(resp.device_id, sizeof(resp.device_id)));
+    HmacHash received;
+    std::memcpy(received.data(), resp.hmac, HMAC_SIZE);
+
+    bool ok = verify_hmac(received, nonce, device_id);
+    uint8_t result = ok ? AUTH_ACCEPT : AUTH_REJECT;
+    send(client_fd, &result, 1, 0);
+
+    if (!ok) {
+        log("[auth] REJECTED  device=" + device_id);
+        close(client_fd);
+        return;
+    }
+    log("[auth] ACCEPTED  device=" + device_id);
+
+    // ── Telemetry loop ────────────────────────────────────────────────────────
     Telemetry t{};
     ssize_t   n;
-
     while ((n = recv(client_fd, &t, sizeof(t), MSG_WAITALL)) ==
            static_cast<ssize_t>(sizeof(t))) {
         on_telemetry(t);
     }
 
     close(client_fd);
-    log("[server] client disconnected");
+    log("[server] disconnected  device=" + device_id);
 }
 
 void TelemetryServer::on_telemetry(const Telemetry& t) {
