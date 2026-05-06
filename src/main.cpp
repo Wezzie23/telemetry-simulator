@@ -14,7 +14,7 @@
 // or from build/. Returns the first existing candidate.
 static std::string find_certs_dir() {
     for (const char* candidate : {"certs", "../certs"}) {
-        if (std::filesystem::exists(candidate))
+        if (std::filesystem::exists(std::string(candidate) + "/server.crt"))
             return candidate;
     }
     throw std::runtime_error(

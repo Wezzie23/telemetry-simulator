@@ -1,6 +1,7 @@
 #pragma once
 
 #include "anomaly_detector.h"
+#include "dashboard.h"
 #include "telemetry.h"
 
 #include <openssl/ssl.h>
@@ -39,4 +40,5 @@ private:
     std::mutex               clients_mutex_;
     std::mutex               log_mutex_;
     AnomalyDetector          detector_;
+    Dashboard                dashboard_;
 };

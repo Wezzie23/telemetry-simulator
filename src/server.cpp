@@ -45,6 +45,8 @@ void TelemetryServer::start(uint16_t port,
     running_ = true;
     log("[server] TLS server listening on port " + std::to_string(port));
     accept_thread_ = std::thread(&TelemetryServer::accept_loop, this);
+
+    dashboard_.start(8080);
 }
 
 void TelemetryServer::stop() {
@@ -63,6 +65,8 @@ void TelemetryServer::stop() {
         SSL_CTX_free(ssl_ctx_);
         ssl_ctx_ = nullptr;
     }
+
+    dashboard_.stop();
 
     std::lock_guard<std::mutex> lock(clients_mutex_);
     for (auto& t : client_threads_)
@@ -158,6 +162,7 @@ void TelemetryServer::on_telemetry(const Telemetry& t) {
     auto events = detector_.process(t);
     for (const auto& ev : events)
         log_anomaly(ev);
+    dashboard_.update(t, events);
 }
 
 void TelemetryServer::log_anomaly(const AnomalyEvent& ev) {

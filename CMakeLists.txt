@@ -52,6 +52,7 @@ add_executable(telemetry_simulator
   src/anomaly_detector.cpp
   src/auth.cpp
   src/tls.cpp
+  src/dashboard.cpp
 )
 
 target_link_libraries(telemetry_simulator
