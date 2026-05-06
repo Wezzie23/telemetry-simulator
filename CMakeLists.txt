@@ -46,6 +46,8 @@ include_directories(include)
 # ── Main executable ───────────────────────────────────────────────────────────
 add_executable(telemetry_simulator
   src/main.cpp
+  src/server.cpp
+  src/device.cpp
 )
 
 target_link_libraries(telemetry_simulator
