@@ -96,4 +96,10 @@ A reading is flagged if:
 
 ## CI
 
+Replace `<owner>/<repo>` below with your GitHub repository path after pushing:
+
+```
 ![CI](https://github.com/<owner>/<repo>/actions/workflows/ci.yml/badge.svg)
+```
+
+The workflow (`.github/workflows/ci.yml`) runs on every push and pull request to `main`. It installs `build-essential cmake libssl-dev libgtest-dev`, builds with CMake, and runs all 33 Google Tests via `ctest`.
