@@ -1,5 +1,7 @@
 # Device Telemetry Simulator
 
+[![CI](https://github.com/Wezzie23/telemetry-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/Wezzie23/telemetry-simulator/actions/workflows/ci.yml)
+
 A multi-threaded C++17 IoT telemetry simulator with TLS encryption, HMAC-SHA256 device authentication, server-side anomaly detection, and a live web dashboard.
 
 ## Requirements
@@ -95,11 +97,5 @@ A reading is flagged if:
 2. **Statistical deviation** — more than 3σ from the rolling mean (requires ≥ 5 samples)
 
 ## CI
-
-Replace `<owner>/<repo>` below with your GitHub repository path after pushing:
-
-```
-![CI](https://github.com/<owner>/<repo>/actions/workflows/ci.yml/badge.svg)
-```
 
 The workflow (`.github/workflows/ci.yml`) runs on every push and pull request to `main`. It installs `build-essential cmake libssl-dev libgtest-dev`, builds with CMake, and runs all 33 Google Tests via `ctest`.
