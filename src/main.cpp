@@ -3,12 +3,21 @@
 #include "rogue_device.h"
 #include "server.h"
 
+#include <atomic>
 #include <chrono>
+#include <csignal>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <string>
 #include <thread>
 #include <vector>
+
+static std::atomic<bool> g_running{true};
+
+static void signal_handler(int) {
+    g_running = false;
+}
 
 // Locate the certs directory whether the binary is run from the project root
 // or from build/. Returns the first existing candidate.
@@ -27,6 +36,9 @@ static std::string find_certs_dir() {
 }
 
 int main() {
+    std::signal(SIGINT,  signal_handler);
+    std::signal(SIGTERM, signal_handler);
+
     std::cout << "Telemetry Simulator initialised\n\n";
 
     std::string certs = find_certs_dir();
@@ -34,7 +46,9 @@ int main() {
     TelemetryServer server;
     server.start(9000, certs + "/server.crt", certs + "/server.key");
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    // Give the HTTP dashboard time to start, then open it in the Windows browser.
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    [[maybe_unused]] int rc = std::system("cmd.exe /c start http://localhost:8080");
 
     std::vector<std::thread> threads;
 
@@ -63,9 +77,15 @@ int main() {
 
     for (auto& t : threads) t.join();
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    server.stop();
+    std::cout << "\n[main] initial device run complete — server still live. "
+                 "Press Ctrl+C to stop.\n";
 
-    std::cout << "\n[main] all devices finished — simulator shutdown.\n";
+    // Block until SIGINT / SIGTERM.
+    while (g_running)
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    std::cout << "\n[main] shutting down...\n";
+    server.stop();
+    std::cout << "[main] done.\n";
     return 0;
 }
