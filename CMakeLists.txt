@@ -67,7 +67,11 @@ if(GTEST_LIBRARIES)
   enable_testing()
 
   add_executable(telemetry_tests
-    tests/placeholder_test.cpp
+    tests/test_telemetry.cpp
+    tests/test_anomaly.cpp
+    tests/test_auth.cpp
+    src/anomaly_detector.cpp
+    src/auth.cpp
   )
 
   target_include_directories(telemetry_tests PRIVATE ${GTEST_INCLUDE_DIRS})
